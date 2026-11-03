@@ -1,0 +1,302 @@
+"""書き出したクリップのメタデータを、学習ツールに合わせた形式で保存する。
+
+2 段の構成になっている。
+
+- MetadataFormat: 1 種類のメタデータファイルを書くクラス。@register で FORMATS に登録する。
+- ExportTarget: 学習ツールなどの出力先。どの MetadataFormat を書くかをまとめたもの。
+  register_target で TARGETS に登録する。書き出しタブのプルダウンには、登録した順に並ぶ。
+
+どの出力先でも、既定の metadata.csv を合わせて書き出す。キャプションを使わない出力先では、caption の列を
+除いた metadata.csv にする。出力先の形式が同じ名前のファイルを書くときは、出力先の形式を優先して既定の
+metadata.csv は書かない。書く形式は target_formats で決める。
+
+新しい学習ツールに対応するときは、必要なら MetadataFormat を足し、ExportTarget を登録する。
+
+    @register
+    class MyFormat(MetadataFormat):
+        key = "my_format"              # 識別子。変えないこと
+        label = "my_format.txt"
+        description = "..."
+        filenames = ["my_format.txt"]  # 書き出すファイル。使わないときに古いものを消すのに使う
+
+        def write(self, out_dir, records):
+            path = out_dir / "my_format.txt"
+            ...
+            return [path]
+
+    register_target(ExportTarget(
+        key="my_tool",                 # project.json に保存する識別子。変えないこと
+        label="MyTool 向け",           # プルダウンに出す名前
+        description="...",             # プルダウンの下に出す説明
+        formats=["my_format"],
+        uses_caption=False,            # キャプションを使うか。使わなければ入力欄を出さず、既定の metadata.csv にも書かない
+    ))
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from .. import i18n
+
+
+@dataclass
+class ClipRecord:
+    """書き出した 1 クリップの情報。形式に依らない共通の中身。"""
+
+    file_name: str  # 出力先フォルダからの相対パス。区切りは / 。例: wavs/clip_00001.wav
+    text: str
+    speaker: str
+    caption: str
+    duration: float
+    sample_rate: int
+    source: str  # 切り出し元の動画名
+    start: float  # 切り出し元での開始時刻。単位は秒
+    end: float
+    similarity: float
+
+    @property
+    def stem(self) -> str:
+        return Path(self.file_name).stem
+
+
+class MetadataFormat:
+    key = ""
+    label = ""
+    description = ""
+    filenames: list[str] = []
+
+    def write(self, out_dir: Path, records: list[ClipRecord]) -> list[Path]:
+        """メタデータを書き出し、作ったファイルのパスを返す。"""
+        raise NotImplementedError
+
+
+@dataclass(frozen=True)
+class ExportTarget:
+    key: str
+    label: str
+    description: str
+    formats: list[str]
+    uses_caption: bool = True
+    recommended_sample_rate: int | None = None
+
+
+FORMATS: dict[str, MetadataFormat] = {}
+TARGETS: dict[str, ExportTarget] = {}
+
+
+def register(cls: type[MetadataFormat]) -> type[MetadataFormat]:
+    inst = cls()
+    if not inst.key or inst.key in FORMATS:
+        raise ValueError(i18n.t("metadata.register.1", key=inst.key))
+    FORMATS[inst.key] = inst
+    return cls
+
+
+def register_target(target: ExportTarget) -> ExportTarget:
+    if not target.key or target.key in TARGETS:
+        raise ValueError(i18n.t("metadata.register_target.1", key=target.key))
+    TARGETS[target.key] = target
+    return target
+
+
+# どの出力先でも書き出す形式。キャプションを使う出力先と使わない出力先で分ける
+DEFAULT_FORMAT = "dataset_csv"
+DEFAULT_FORMAT_NO_CAPTION = "dataset_csv_no_caption"
+DEFAULT_FORMATS = (DEFAULT_FORMAT, DEFAULT_FORMAT_NO_CAPTION)
+
+
+def target_formats(target: ExportTarget) -> list[str]:
+    """出力先で書き出す形式。既定の形式を先頭に加える。キャプションを使わない出力先では caption の列のないものにする。
+
+    出力先の形式が既定の形式と同じ名前のファイルを書くときは、出力先の形式を優先して既定の形式は加えない。
+    Hugging Face datasets の audiofolder 形式は、metadata.csv という名前と file_name の列が必要なため。
+    """
+    default = DEFAULT_FORMAT if target.uses_caption else DEFAULT_FORMAT_NO_CAPTION
+    formats = list(target.formats)
+    taken = {name for key in formats for name in FORMATS[key].filenames}
+    if not set(DEFAULT_FORMATS) & set(formats) and not taken & set(FORMATS[default].filenames):
+        formats.insert(0, default)
+    return formats
+
+
+def write_metadata(out_dir: Path, records: list[ClipRecord], keys: list[str]) -> list[Path]:
+    """選んだ形式のメタデータを書き出す。
+
+    wav は書き出すたびに入れ替わるので、選ばなかった形式の古いメタデータが残っていると中身が食い違う。
+    そのため、選ばなかった形式のファイルは消す。
+    """
+    for key, fmt in FORMATS.items():
+        if key not in keys:
+            for name in fmt.filenames:
+                (out_dir / name).unlink(missing_ok=True)
+    paths = []
+    for key in keys:
+        fmt = FORMATS.get(key)
+        if fmt is None:
+            raise ValueError(i18n.t("metadata.write_metadata.1", key=key))
+        paths += fmt.write(out_dir, records)
+    return paths
+
+
+# ---------------------------------------------------------------- 形式
+
+@register
+class DatasetCsv(MetadataFormat):
+    key = DEFAULT_FORMAT
+    label = "metadata.csv"
+    filenames = ["metadata.csv"]
+    description = ("metadata.DatasetCsv.1")
+    with_caption = True
+
+    def write(self, out_dir, records):
+        path = out_dir / "metadata.csv"
+        caption = ["caption"] if self.with_caption else []
+        with open(path, "w", encoding="utf-8", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(["audio_path", "text", "speaker_id"] + caption)
+            for r in records:
+                w.writerow([r.file_name, r.text, r.speaker] + ([r.caption] if caption else []))
+        return [path]
+
+
+@register
+class DatasetCsvNoCaption(DatasetCsv):
+    key = DEFAULT_FORMAT_NO_CAPTION
+    description = "metadata.DatasetCsvNoCaption.1"
+    with_caption = False
+
+
+@register
+class AudioFolderCsv(MetadataFormat):
+    key = "audiofolder_csv"
+    label = "metadata.csv"
+    filenames = ["metadata.csv"]
+    description = ("metadata.AudioFolderCsv.1")
+
+    def write(self, out_dir, records):
+        path = out_dir / "metadata.csv"
+        with open(path, "w", encoding="utf-8", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(["file_name", "text", "speaker", "caption"])
+            for r in records:
+                w.writerow([r.file_name, r.text, r.speaker, r.caption])
+        return [path]
+
+
+@register
+class JsonLines(MetadataFormat):
+    key = "jsonl"
+    label = "metadata.jsonl"
+    filenames = ["metadata.jsonl"]
+    description = "metadata.JsonLines.1"
+
+    def write(self, out_dir, records):
+        path = out_dir / "metadata.jsonl"
+        with open(path, "w", encoding="utf-8") as f:
+            for r in records:
+                f.write(json.dumps(asdict(r), ensure_ascii=False) + "\n")
+        return [path]
+
+
+@register
+class HfParquet(MetadataFormat):
+    key = "hf_parquet"
+    label = "train.parquet"
+    filenames = ["train.parquet"]
+    description = ("metadata.HfParquet.1")
+
+    def write(self, out_dir, records):
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+
+        audio = [{"bytes": (out_dir / r.file_name).read_bytes(), "path": Path(r.file_name).name} for r in records]
+        table = pa.table({
+            "audio": pa.array(audio, type=pa.struct([("bytes", pa.binary()), ("path", pa.string())])),
+            "text": pa.array([r.text for r in records], type=pa.string()),
+            "speaker": pa.array([r.speaker for r in records], type=pa.string()),
+            "caption": pa.array([r.caption for r in records], type=pa.string()),
+            "duration": pa.array([r.duration for r in records], type=pa.float64()),
+        })
+        features = {
+            "audio": {"_type": "Audio"},
+            "text": {"dtype": "string", "_type": "Value"},
+            "speaker": {"dtype": "string", "_type": "Value"},
+            "caption": {"dtype": "string", "_type": "Value"},
+            "duration": {"dtype": "float64", "_type": "Value"},
+        }
+        table = table.replace_schema_metadata({b"huggingface": json.dumps({"info": {"features": features}}).encode()})
+        path = out_dir / "train.parquet"
+        pq.write_table(table, path)
+        return [path]
+
+
+@register
+class LJSpeech(MetadataFormat):
+    key = "ljspeech"
+    label = "metadata_ljspeech.csv"
+    filenames = ["metadata_ljspeech.csv"]
+    description = "metadata.LJSpeech.1"
+
+    def write(self, out_dir, records):
+        path = out_dir / "metadata_ljspeech.csv"
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            for r in records:
+                text = r.text.replace("|", " ")
+                f.write(f"{r.stem}|{text}|{text}\n")
+        return [path]
+
+
+@register
+class StyleBertVits2(MetadataFormat):
+    key = "esd_list"
+    label = "esd.list"
+    filenames = ["esd.list"]
+    description = "metadata.StyleBertVits2.1"
+
+    def write(self, out_dir, records):
+        path = out_dir / "esd.list"
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            for r in records:
+                f.write(f"{Path(r.file_name).name}|{r.speaker.replace('|', ' ')}|JP|{r.text.replace('|', ' ')}\n")
+        return [path]
+
+
+# ---------------------------------------------------------------- 出力先
+
+register_target(ExportTarget(
+    key="irodori_lora",
+    label="metadata.module.1",
+    description=("metadata.module.2"),
+    formats=["hf_parquet", "jsonl"],
+    recommended_sample_rate=48000,
+))
+register_target(ExportTarget(
+    key="hf_audiofolder",
+    label="Hugging Face datasets",
+    description=("metadata.module.3"),
+    formats=["audiofolder_csv", "jsonl"],
+))
+register_target(ExportTarget(
+    key="ljspeech",
+    label="metadata.module.4",
+    description="metadata.module.5",
+    formats=["ljspeech"],
+    uses_caption=False,
+))
+register_target(ExportTarget(
+    key="style_bert_vits2",
+    label="Style-Bert-VITS2",
+    description="metadata.module.6",
+    formats=["esd_list"],
+    uses_caption=False,
+))
+register_target(ExportTarget(
+    key="all",
+    label="metadata.module.7",
+    description=("metadata.module.8"),
+    formats=[k for k in FORMATS if k not in DEFAULT_FORMATS],
+))
+
