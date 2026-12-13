@@ -498,12 +498,19 @@ class MainWindow(QMainWindow):
         QMessageBox.information(
             self, "GPU", i18n.t("main.MainWindow.show_gpu.2", get_device_name=torch.cuda.get_device_name(0), v=free / 2**30, v2=total / 2**30, version=torch.__version__, cuda=torch.version.cuda))
 
+    def dispose(self) -> None:
+        """再生を止め、裏で動いている読み込みを待つ。保存は確かめない。
+
+        このあとウィンドウを破棄しても、動いているスレッドを捨てて異常終了することはない。
+        """
+        self.review.player.stop()
+        self.review.waves.wait()
+        self.tab_list[1]._prober.shutdown()
+
     def closeEvent(self, e: QCloseEvent) -> None:
         if self._switching:
             # 言語を切り替えて作り直したウィンドウに引き継いだので、保存は確かめずに片付けて閉じる
-            self.review.player.stop()
-            self.review.waves.wait()
-            self.tab_list[1]._prober.shutdown()
+            self.dispose()
             e.accept()
             return
         if self.busy:

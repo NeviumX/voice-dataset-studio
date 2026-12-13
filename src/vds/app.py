@@ -15,6 +15,9 @@ _WINDOWS_STYLES = ["windows11", "windowsvista"]
 ICON_PATH = Path(__file__).parent / "resources" / "icon.png"
 # Windows のタスクバーで、python.exe ではなくこのアプリとしてまとめ、アイコンを出すための識別子
 APP_USER_MODEL_ID = "VoiceDatasetStudio"
+# 作った QApplication。呼び出し側が参照を捨てても消えないよう、プロセスが終わるまでここで持っておく。
+# 消えると、残っていたウィンドウや裏で動いているスレッドも一緒に壊れ、プロセスが異常終了する
+_app = None
 
 
 def pick_style(platform: str, available: list[str]) -> str:
@@ -40,7 +43,9 @@ def create_app(argv: list[str] | None = None):
         import ctypes
 
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_USER_MODEL_ID)
+    global _app
     app = QApplication.instance() or QApplication(argv if argv is not None else sys.argv)
+    _app = app
     app.setApplicationName("Voice-Dataset-Studio")
     app.setStyle(pick_style(sys.platform, QStyleFactory.keys()))
     app.setWindowIcon(QIcon(str(ICON_PATH)))

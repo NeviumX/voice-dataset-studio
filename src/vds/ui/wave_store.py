@@ -90,10 +90,22 @@ class WaveStore(QObject):
         shared = self._shared_x(video.id)
 
         w = Worker(task, self)
-        w.finished_ok.connect(lambda res, key=key: self._done(key, res))
-        w.failed.connect(lambda msg, tb, key=key: self._fail(key, msg))
+        w.key = key
+        # lambda につなぐと、この WaveStore を破棄したあとに届いた結果でも呼ばれ、破棄したオブジェクトに触って
+        # 例外になる。メソッドにつなげば、破棄したときに接続も切れる
+        w.finished_ok.connect(self._on_worker_done)
+        w.failed.connect(self._on_worker_failed)
+        # 終わったスレッドは捨てる。finished_ok を受けた時点ではまだスレッドが動いていることがあるので、
+        # QThread の finished を待ってから破棄する
+        w.finished.connect(w.deleteLater)
         self._workers[key] = w
         w.start()
+
+    def _on_worker_done(self, res) -> None:
+        self._done(self.sender().key, res)
+
+    def _on_worker_failed(self, msg: str, tb: str) -> None:
+        self._fail(self.sender().key, msg)
 
     def _done(self, key, res) -> None:
         self._cache[key] = res
@@ -105,5 +117,10 @@ class WaveStore(QObject):
         self.failed.emit(key[0], key[1], msg)
 
     def wait(self, msecs: int = 3000) -> None:
-        for w in list(self._workers.values()):
+        """裏で動いている読み込みが終わるのを待つ。
+
+        _workers からは結果を受けた時点で外すが、スレッドはまだ終わりきっていないことがある。
+        そのまま破棄すると異常終了するので、まだ破棄していないスレッドはすべて待つ。
+        """
+        for w in self.findChildren(Worker):
             w.wait(msecs)

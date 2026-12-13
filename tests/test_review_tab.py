@@ -134,6 +134,9 @@ def test_w_and_s_move_rows_and_shift_extends_selection(tmp_path, monkeypatch):
     assert _rows(rv) == [1, 2, 3]
     QTest.keyClick(rv.table, Qt.Key.Key_W, Qt.KeyboardModifier.ShiftModifier)
     assert _rows(rv) == [1, 2]
+    # QTest で Shift を付けて押すと、アプリは Shift を押したままだと覚えている。QApplication は次のテストでも
+    # 使うので、離しておかないと、次のテストでの行の選択が範囲の選択になる
+    QTest.keyRelease(rv.table, Qt.Key.Key_Shift)
 
 
 def test_shortcut_keys(tmp_path, monkeypatch):
