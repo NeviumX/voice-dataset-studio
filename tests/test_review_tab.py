@@ -262,3 +262,31 @@ def test_all_videos_edits_apply_to_each_video(tmp_path, monkeypatch):
     rv._commit_text()
     assert v1.segments_of("A")[0].text == "こんばんは" and v0.segments_of("A")[0].text == "おはようこんにちは"
     rv.waves.wait()
+
+
+def test_style_caption_row_follows_export_target(tmp_path, monkeypatch):
+    from vds import i18n
+
+    app, w, rv = make_window(tmp_path, monkeypatch)
+    v = w.project.videos[0]
+    v.track("A").segments = [Segment(0.0, 1.0, text="あ")]
+    w.project.settings.export_target = "irodori_lora"
+    w.refresh_tabs()
+    rv.on_shown()
+    assert rv.caption_edit.isVisibleTo(rv) and not rv.style_edit.isVisibleTo(rv)
+    assert rv.caption_label.text() == i18n.t("review.ReviewTab._build.38")
+    # v5 向けでは、キャプションを Voice と Style に分けて入力する
+    w.project.settings.export_target = "irodori_v5_lora"
+    rv.on_shown()
+    assert rv.style_edit.isVisibleTo(rv)
+    assert rv.caption_label.text() == i18n.t("review.ReviewTab._build.40")
+    rv.table.selectRow(0)
+    rv.caption_edit.setText("落ち着いた声")
+    rv.style_edit.setText("ささやくように")
+    rv._commit_text()
+    seg = v.segments_of("A")[0]
+    assert (seg.caption, seg.style_caption) == ("落ち着いた声", "ささやくように")
+    # キャプションを使わない形式では、どちらも隠す
+    w.project.settings.export_target = "ljspeech"
+    rv.on_shown()
+    assert not rv.caption_edit.isVisibleTo(rv) and not rv.style_edit.isVisibleTo(rv)

@@ -127,8 +127,13 @@ def test_old_format_settings_are_migrated_to_target(tmp_path):
 def test_targets_reference_registered_formats():
     from vds.pipeline.metadata import TARGETS
 
-    assert list(TARGETS)[0] == "irodori_lora"
+    assert list(TARGETS)[:2] == ["irodori_lora", "irodori_v5_lora"]
     assert TARGETS["irodori_lora"].formats == ["hf_parquet", "jsonl"]
+    assert TARGETS["irodori_v5_lora"].formats == ["irodori_v5_parquet", "jsonl"]
+    # Style キャプションを使うのは v5 向けだけ
+    assert [k for k, t in TARGETS.items() if t.uses_style_caption] == ["irodori_v5_lora"]
+    # すべての形式では、train.parquet を v4.1 向けの形式で書く
+    assert "irodori_v5_parquet" not in TARGETS["all"].formats
     for t in TARGETS.values():
         assert t.formats and all(k in FORMATS for k in t.formats), t.key
 
@@ -149,3 +154,27 @@ def test_separation_mode_default_and_migration(tmp_path):
     assert Project.load(root).settings.separation_mode == "vocals"
     (root / "project.json").write_text(json.dumps({"settings": {"separation_mode": "dialogue"}}), encoding="utf-8")
     assert Project.load(root).settings.separation_mode == "dialogue"
+
+
+def test_irodori_v5_parquet_splits_captions_into_lists(tmp_path):
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    recs = _records(tmp_path)
+    recs[0].caption, recs[0].style_caption = "落ち着いた女性の声", "ささやくように"
+    names = [p.name for p in write_metadata(tmp_path, recs, target_formats(TARGETS["irodori_v5_lora"]))]
+    assert names == ["metadata.csv", "train.parquet", "metadata.jsonl"]
+    t = pq.read_table(tmp_path / "train.parquet")
+    assert t.column_names == ["audio", "text", "speaker", "voice_captions", "style_captions", "duration"]
+    # v5 の prepare_manifest.py は文字列のリストか null を求める。空のキャプションは null にする
+    assert t.schema.field("voice_captions").type == pa.list_(pa.string())
+    assert t.column("voice_captions").to_pylist() == [["落ち着いた女性の声"], None]
+    assert t.column("style_captions").to_pylist() == [["ささやくように"], None]
+    meta = json.loads(t.schema.metadata[b"huggingface"])["info"]["features"]
+    assert meta["voice_captions"] == {"feature": {"dtype": "string", "_type": "Value"}, "_type": "Sequence"}
+    row = json.loads((tmp_path / "metadata.jsonl").read_text(encoding="utf-8").splitlines()[0])
+    assert row["style_caption"] == "ささやくように"
+
+
+def test_new_project_defaults_to_irodori_v5(tmp_path):
+    assert Project.create(tmp_path / "new").settings.export_target == "irodori_v5_lora"

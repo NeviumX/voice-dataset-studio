@@ -30,6 +30,7 @@ metadata.csv は書かない。書く形式は target_formats で決める。
         description="...",             # プルダウンの下に出す説明
         formats=["my_format"],
         uses_caption=False,            # キャプションを使うか。使わなければ入力欄を出さず、既定の metadata.csv にも書かない
+        uses_style_caption=False,      # Style キャプションを使うか。使うなら確認画面に入力欄を出す
     ))
 """
 
@@ -56,6 +57,8 @@ class ClipRecord:
     start: float  # 切り出し元での開始時刻。単位は秒
     end: float
     similarity: float
+    # 話し方の説明。Irodori-TTS v5 の Style キャプションに使う。caption は声の主の説明にあたる
+    style_caption: str = ""
 
     @property
     def stem(self) -> str:
@@ -80,6 +83,7 @@ class ExportTarget:
     description: str
     formats: list[str]
     uses_caption: bool = True
+    uses_style_caption: bool = False
     recommended_sample_rate: int | None = None
 
 
@@ -201,8 +205,34 @@ class JsonLines(MetadataFormat):
         return [path]
 
 
+def _write_audio_parquet(out_dir: Path, records: list[ClipRecord], columns: dict, features: dict) -> Path:
+    """音声を埋め込んだ Hugging Face datasets の train.parquet を書く。
+
+    columns と features には text 以降の列を渡す。audio の列は先頭に加える。
+    """
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    audio = [{"bytes": (out_dir / r.file_name).read_bytes(), "path": Path(r.file_name).name} for r in records]
+    table = pa.table({
+        "audio": pa.array(audio, type=pa.struct([("bytes", pa.binary()), ("path", pa.string())])),
+        **columns,
+    })
+    features = {"audio": {"_type": "Audio"}, **features}
+    table = table.replace_schema_metadata({b"huggingface": json.dumps({"info": {"features": features}}).encode()})
+    path = out_dir / "train.parquet"
+    pq.write_table(table, path)
+    return path
+
+
+_STRING = {"dtype": "string", "_type": "Value"}
+_FLOAT = {"dtype": "float64", "_type": "Value"}
+
+
 @register
 class HfParquet(MetadataFormat):
+    """Irodori-TTS v4.1 までと同じ、caption を文字列 1 列で持つ形式。"""
+
     key = "hf_parquet"
     label = "train.parquet"
     filenames = ["train.parquet"]
@@ -210,27 +240,48 @@ class HfParquet(MetadataFormat):
 
     def write(self, out_dir, records):
         import pyarrow as pa
-        import pyarrow.parquet as pq
 
-        audio = [{"bytes": (out_dir / r.file_name).read_bytes(), "path": Path(r.file_name).name} for r in records]
-        table = pa.table({
-            "audio": pa.array(audio, type=pa.struct([("bytes", pa.binary()), ("path", pa.string())])),
+        columns = {
             "text": pa.array([r.text for r in records], type=pa.string()),
             "speaker": pa.array([r.speaker for r in records], type=pa.string()),
             "caption": pa.array([r.caption for r in records], type=pa.string()),
             "duration": pa.array([r.duration for r in records], type=pa.float64()),
-        })
-        features = {
-            "audio": {"_type": "Audio"},
-            "text": {"dtype": "string", "_type": "Value"},
-            "speaker": {"dtype": "string", "_type": "Value"},
-            "caption": {"dtype": "string", "_type": "Value"},
-            "duration": {"dtype": "float64", "_type": "Value"},
         }
-        table = table.replace_schema_metadata({b"huggingface": json.dumps({"info": {"features": features}}).encode()})
-        path = out_dir / "train.parquet"
-        pq.write_table(table, path)
-        return [path]
+        features = {"text": _STRING, "speaker": _STRING, "caption": _STRING, "duration": _FLOAT}
+        return [_write_audio_parquet(out_dir, records, columns, features)]
+
+
+@register
+class IrodoriV5Parquet(MetadataFormat):
+    """Irodori-TTS v5 向け。キャプションを Voice と Style に分け、どちらも文字列のリストで持つ。
+
+    v5 の prepare_manifest.py は、キャプションの列に文字列のリストか null を求める。
+    文字列をそのまま入れると前処理が止まるので、空でなければ 1 要素のリストにし、空なら null にする。
+    """
+
+    key = "irodori_v5_parquet"
+    label = "train.parquet"
+    filenames = ["train.parquet"]
+    description = "metadata.IrodoriV5Parquet.1"
+
+    def write(self, out_dir, records):
+        import pyarrow as pa
+
+        def captions(values):
+            return pa.array([[v] if v else None for v in values], type=pa.list_(pa.string()))
+
+        columns = {
+            "text": pa.array([r.text for r in records], type=pa.string()),
+            "speaker": pa.array([r.speaker for r in records], type=pa.string()),
+            "voice_captions": captions(r.caption for r in records),
+            "style_captions": captions(r.style_caption for r in records),
+            "duration": pa.array([r.duration for r in records], type=pa.float64()),
+        }
+        # datasets 4 では List と書くが、それより前の版でも読めるよう Sequence にする
+        string_list = {"feature": _STRING, "_type": "Sequence"}
+        features = {"text": _STRING, "speaker": _STRING, "voice_captions": string_list,
+                    "style_captions": string_list, "duration": _FLOAT}
+        return [_write_audio_parquet(out_dir, records, columns, features)]
 
 
 @register
@@ -267,6 +318,14 @@ class StyleBertVits2(MetadataFormat):
 # ---------------------------------------------------------------- 出力先
 
 register_target(ExportTarget(
+    key="irodori_v5_lora",
+    label="metadata.module.9",
+    description="metadata.module.10",
+    formats=["irodori_v5_parquet", "jsonl"],
+    uses_style_caption=True,
+    recommended_sample_rate=48000,
+))
+register_target(ExportTarget(
     key="irodori_lora",
     label="metadata.module.1",
     description=("metadata.module.2"),
@@ -297,6 +356,7 @@ register_target(ExportTarget(
     key="all",
     label="metadata.module.7",
     description=("metadata.module.8"),
-    formats=[k for k in FORMATS if k not in DEFAULT_FORMATS],
+    # Irodori-TTS v5 向けの parquet は v4.1 向けと同じ train.parquet に書くので、v4.1 向けだけを書く
+    formats=[k for k in FORMATS if k not in DEFAULT_FORMATS and k != "irodori_v5_parquet"],
 ))
 

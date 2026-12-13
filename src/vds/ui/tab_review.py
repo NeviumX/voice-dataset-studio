@@ -378,6 +378,13 @@ class ReviewTab(BaseTab):
         self.caption_edit.setPlaceholderText(i18n.t("review.ReviewTab._build.39"))
         self.caption_edit.textEdited.connect(self._on_caption_typed)
         cap.addWidget(self.caption_edit, 1)
+        # Irodori-TTS v5 の Style キャプション。使う書き出し形式のときだけ出す
+        self.style_label = QLabel(i18n.t("review.ReviewTab._build.41"))
+        cap.addWidget(self.style_label)
+        self.style_edit = QLineEdit()
+        self.style_edit.setPlaceholderText(i18n.t("review.ReviewTab._build.42"))
+        self.style_edit.textEdited.connect(self._on_caption_typed)
+        cap.addWidget(self.style_edit, 1)
         ev.addLayout(cap)
         right.addWidget(ed)
         right.setSizes([380, 260, 140])
@@ -579,12 +586,22 @@ class ReviewTab(BaseTab):
             self.split.setSizes([total // 2, total - total // 2])
 
     def _update_caption_row(self) -> None:
-        """書き出し形式がキャプションを使わなければ、キャプションの入力欄を隠す。"""
-        from .tabs_pipeline import uses_caption
+        """書き出し形式に合わせてキャプションの入力欄を出し分ける。
+
+        キャプションを使わない形式では隠す。Style キャプションを使う形式では、キャプションを
+        Voice キャプションと呼び、Style キャプションの入力欄を並べる。
+        """
+        from .tabs_pipeline import uses_caption, uses_style_caption
 
         show = uses_caption(self.project)
+        style = show and uses_style_caption(self.project)
         self.caption_label.setVisible(show)
         self.caption_edit.setVisible(show)
+        self.caption_label.setText(i18n.t("review.ReviewTab._build.40" if style else "review.ReviewTab._build.38"))
+        self.caption_edit.setPlaceholderText(
+            i18n.t("review.ReviewTab._build.43" if style else "review.ReviewTab._build.39"))
+        self.style_label.setVisible(style)
+        self.style_edit.setVisible(style)
 
     def on_shown(self) -> None:
         self._update_caption_row()
@@ -747,18 +764,19 @@ class ReviewTab(BaseTab):
         seg = self.current_segment()
         self._loading_editor = True
         if seg is None:
-            self._set_editor_text("", "")
+            self._set_editor_text("", "", "")
             self.info_label.setText(i18n.t("review.ReviewTab._update_editor.1"))
         else:
-            self._set_editor_text(seg.text, seg.caption)
+            self._set_editor_text(seg.text, seg.caption, seg.style_caption)
             self.info_label.setText(
                 (f"[{self.video.name}]  " if self._all else "") +
                 i18n.t("review.ReviewTab._update_editor.2", time=fmt_time(seg.start), time2=fmt_time(seg.end), duration=seg.duration, similarity=seg.similarity, seg_similarity=seg.seg_similarity, cluster_similarity=seg.cluster_similarity, note=seg.note))
         self._loading_editor = False
         self.text_edit.setEnabled(seg is not None)
         self.caption_edit.setEnabled(seg is not None)
+        self.style_edit.setEnabled(seg is not None)
 
-    def _set_editor_text(self, text: str, caption: str) -> None:
+    def _set_editor_text(self, text: str, caption: str, style_caption: str) -> None:
         """編集欄に値を入れる。中身が同じなら書き換えない。
 
         入力の確定後に修正内容を保存すると、画面全体を表示し直す流れでここが呼ばれる。
@@ -770,6 +788,8 @@ class ReviewTab(BaseTab):
             self.text_edit.moveCursor(QTextCursor.MoveOperation.End)
         if self.caption_edit.text().strip() != caption:
             self.caption_edit.setText(caption)
+        if self.style_edit.text().strip() != style_caption:
+            self.style_edit.setText(style_caption)
 
     # ------------------------------------------------------------ 編集の共通処理
     def apply_snapshot(self, video_id: str, char_id: str, segments: list[Segment], select: list[str]) -> None:
@@ -879,14 +899,15 @@ class ReviewTab(BaseTab):
             return
         text = self.text_edit.toPlainText().strip()
         caption = self.caption_edit.text().strip()
-        if text == seg.text and caption == seg.caption:
+        style = self.style_edit.text().strip()
+        if text == seg.text and caption == seg.caption and style == seg.style_caption:
             return
         sid = seg.id
 
         def fn(segs):
             for s in segs:
                 if s.id == sid:
-                    s.text, s.caption = text, caption
+                    s.text, s.caption, s.style_caption = text, caption, style
             return [sid]
         self._edit(i18n.t("review.ReviewTab._commit_text.1"), fn, merge_key=sid)
 

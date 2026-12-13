@@ -42,4 +42,10 @@ Steps 2 to 4 can be run in one go with "Run → Run steps 2-4 together". While a
   <files for the export format>
 ```
 
-The export format can be Irodori-TTS LoRA training, Hugging Face datasets, LJSpeech format or Style-Bert-VITS2. Uncheck "Separate folder per character" to export all characters together into the output folder.
+The export format can be one of:
+
+- Irodori-TTS v4.1 training
+- Irodori-TTS v5 training
+- Hugging Face datasets
+- LJSpeech format
+- Style-Bert-VITS2

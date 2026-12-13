@@ -84,7 +84,7 @@ class Settings:
     export_lufs: float = -20.0
     export_fade_ms: float = 8.0
     export_split: bool = True  # キャラクターごとにフォルダを分ける。書き出すのが 1 人でも分ける
-    export_target: str = "irodori_lora"  # pipeline/metadata.py の出力先の key
+    export_target: str = "irodori_v5_lora"  # pipeline/metadata.py の出力先の key
 
 
 @dataclass
@@ -104,7 +104,8 @@ class Character:
     references: list[Reference] = field(default_factory=list)
     # 3. 話者抽出の類似度のしきい値。None なら設定の similarity_threshold を使う
     threshold: float | None = None
-    # 書き出しの設定。speaker_id が空なら名前を使う。caption は区間のキャプションが空のときに使う
+    # 書き出しの設定。speaker_id が空なら名前を使う。caption は区間のキャプションが空のときに使う。
+    # Irodori-TTS v5 では、caption を声の主の説明である Voice キャプションに使う
     export: bool = True
     speaker_id: str = ""
     caption: str = ""
@@ -154,6 +155,8 @@ class Segment:
     speaker: str = ""
     text: str = ""
     caption: str = ""
+    # 話し方の説明。Irodori-TTS v5 の Style キャプションに使う。空ならキャラクターの既定値は使わない
+    style_caption: str = ""
     asr_logprob: float | None = None
     included: bool = True
     reviewed: bool = False

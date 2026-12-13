@@ -246,6 +246,14 @@ def uses_caption(project) -> bool:
     return bool(t and t.uses_caption)
 
 
+def uses_style_caption(project) -> bool:
+    """選んでいる書き出し形式が Style キャプションを使うか。Irodori-TTS v5 向けで使う。"""
+    from ..pipeline.metadata import TARGETS
+
+    t = TARGETS.get(project.settings.export_target) if project else None
+    return bool(t and t.uses_caption and t.uses_style_caption)
+
+
 def _not_done_message(step: str) -> str:
     return i18n.t("tabs._not_done_message.1", step=step, REDO_LABEL=i18n.t(REDO_LABEL))
 
@@ -1423,13 +1431,18 @@ class ExportTab(BaseTab):
         self._filling = True
         self.char_table.setRowCount(0)
         caption = self._uses_caption()
+        style = uses_style_caption(p)
         # キャプションを使わない書き出し形式では、キャプションの列を出さず入力も求めない
         self.char_table.setColumnHidden(2, not caption)
         self.char_table.horizontalHeader().setSectionResizeMode(
             1, QHeaderView.ResizeMode.ResizeToContents if caption else QHeaderView.ResizeMode.Stretch)
-        self.char_table.setToolTip(i18n.t("tabs.ExportTab._fill_characters.1")
-                                   + (i18n.t("tabs.ExportTab._fill_characters.2")
-                                      if caption else ""))
+        # Style キャプションを使う形式では、既定のキャプションは Voice キャプションにあたる
+        self.char_table.setHorizontalHeaderItem(
+            2, QTableWidgetItem(i18n.t("tabs.ExportTab.5" if style else "tabs.ExportTab.3")))
+        note = ""
+        if caption:
+            note = i18n.t("tabs.ExportTab._fill_characters.4" if style else "tabs.ExportTab._fill_characters.2")
+        self.char_table.setToolTip(i18n.t("tabs.ExportTab._fill_characters.1") + note)
         for k, c in enumerate(p.characters if p else []):
             self.char_table.insertRow(k)
             chk = QTableWidgetItem(c.name)

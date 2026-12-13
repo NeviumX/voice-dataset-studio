@@ -42,4 +42,10 @@ uv run voice-dataset-studio
   <書き出し形式のファイル>
 ```
 
-書き出し形式は Irodori-TTS の LoRA 学習、Hugging Face datasets、LJSpeech 形式、Style-Bert-VITS2 から選べます。「キャラクターごとにフォルダを分ける」を外すと、すべてのキャラクターを出力先にまとめて書き出します。
+書き出し形式は次から選べます。
+
+- Irodori-TTS v4.1 の学習
+- Irodori-TTS v5 の学習
+- Hugging Face datasets
+- LJSpeech 形式
+- Style-Bert-VITS2
