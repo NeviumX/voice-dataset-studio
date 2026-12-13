@@ -1304,7 +1304,8 @@ def apply_transcribe(project, targets, res, finished: bool = True) -> None:
 
 class ExportTab(BaseTab):
     title = "tabs.ExportTab.1"
-    CHAR_COLUMNS = ["tabs.ExportTab.2", "speaker", "tabs.ExportTab.3", "tabs.ExportTab.4"]
+    # 3 列目の既定の Style キャプションは、Irodori-TTS v5 向けのときだけ出す
+    CHAR_COLUMNS = ["tabs.ExportTab.2", "speaker", "tabs.ExportTab.3", "tabs.ExportTab.6", "tabs.ExportTab.4"]
 
     def __init__(self, main):
         super().__init__(main)
@@ -1325,7 +1326,7 @@ class ExportTab(BaseTab):
         self.char_table.verticalHeader().setVisible(False)
         hh = self.char_table.horizontalHeader()
         for c in range(len(self.CHAR_COLUMNS)):
-            hh.setSectionResizeMode(c, QHeaderView.ResizeMode.Stretch if c == 2 else QHeaderView.ResizeMode.ResizeToContents)
+            hh.setSectionResizeMode(c, QHeaderView.ResizeMode.Stretch if c in (2, 3) else QHeaderView.ResizeMode.ResizeToContents)
         self.char_table.setMaximumHeight(160)
         self.char_table.itemChanged.connect(self._on_char_changed)
         bl.addWidget(self.char_table)
@@ -1434,6 +1435,7 @@ class ExportTab(BaseTab):
         style = uses_style_caption(p)
         # キャプションを使わない書き出し形式では、キャプションの列を出さず入力も求めない
         self.char_table.setColumnHidden(2, not caption)
+        self.char_table.setColumnHidden(3, not style)
         self.char_table.horizontalHeader().setSectionResizeMode(
             1, QHeaderView.ResizeMode.ResizeToContents if caption else QHeaderView.ResizeMode.Stretch)
         # Style キャプションを使う形式では、既定のキャプションは Voice キャプションにあたる
@@ -1451,8 +1453,9 @@ class ExportTab(BaseTab):
             self.char_table.setItem(k, 0, chk)
             self.char_table.setItem(k, 1, _item(c.speaker_id, editable=True))
             self.char_table.setItem(k, 2, _item(c.caption, editable=True))
+            self.char_table.setItem(k, 3, _item(c.style_caption, editable=True))
             t = export_targets(p, [c])
-            self.char_table.setItem(k, 3, _item(i18n.t("tabs.ExportTab._fill_characters.3", n=len(t), v=sum(s.duration for _, _, s in t) / 60)))
+            self.char_table.setItem(k, 4, _item(i18n.t("tabs.ExportTab._fill_characters.3", n=len(t), v=sum(s.duration for _, _, s in t) / 60)))
         self._filling = False
 
     def _on_char_changed(self, item) -> None:
@@ -1465,6 +1468,8 @@ class ExportTab(BaseTab):
             c.speaker_id = item.text().strip()
         elif item.column() == 2:
             c.caption = item.text().strip()
+        elif item.column() == 3:
+            c.style_caption = item.text().strip()
         self.mark_dirty()
         self.on_shown()
 

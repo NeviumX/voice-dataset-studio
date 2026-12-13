@@ -289,7 +289,17 @@ def test_style_caption_row_follows_export_target(tmp_path, monkeypatch):
     rv._commit_text()
     seg = v.segments_of("A")[0]
     assert (seg.caption, seg.style_caption) == ("落ち着いた声", "ささやくように")
+    # 書き出しタブの表では、v5 向けのときだけ既定の Style キャプションの列を出して入力できる。
+    # ウィンドウを作るテストを増やすと Qt が落ちることがあるので、同じウィンドウで確かめる
+    ex = w.tab_list[5]
+    ex.on_project_changed()
+    assert not ex.char_table.isColumnHidden(3)
+    ex.char_table.item(0, 3).setText("明るく元気に")
+    assert w.project.characters[0].style_caption == "明るく元気に"
     # キャプションを使わない形式では、どちらも隠す
     w.project.settings.export_target = "ljspeech"
     rv.on_shown()
     assert not rv.caption_edit.isVisibleTo(rv) and not rv.style_edit.isVisibleTo(rv)
+    ex.on_project_changed()
+    assert ex.char_table.isColumnHidden(3)
+

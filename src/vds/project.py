@@ -105,10 +105,12 @@ class Character:
     # 3. 話者抽出の類似度のしきい値。None なら設定の similarity_threshold を使う
     threshold: float | None = None
     # 書き出しの設定。speaker_id が空なら名前を使う。caption は区間のキャプションが空のときに使う。
-    # Irodori-TTS v5 では、caption を声の主の説明である Voice キャプションに使う
+    # Irodori-TTS v5 では、caption を声の主の説明である Voice キャプションに使う。
+    # style_caption は v5 の Style キャプションの既定値で、区間の Style キャプションが空のときに使う
     export: bool = True
     speaker_id: str = ""
     caption: str = ""
+    style_caption: str = ""
     id: str = field(default_factory=_new_id)
 
     @property
@@ -155,7 +157,7 @@ class Segment:
     speaker: str = ""
     text: str = ""
     caption: str = ""
-    # 話し方の説明。Irodori-TTS v5 の Style キャプションに使う。空ならキャラクターの既定値は使わない
+    # 話し方の説明。Irodori-TTS v5 の Style キャプションに使う。空ならキャラクターの既定値を使う
     style_caption: str = ""
     asr_logprob: float | None = None
     included: bool = True

@@ -254,7 +254,7 @@ def test_export_writes_default_csv_per_character_folder(tmp_path):
     assert [r[2] for r in one[1:]] == ["A", "A", "bob"] and one[3][3] == "叫ぶ"
     assert one[1][3] == "" and b.caption == "低い声"
 
-    # v5 向けでは、区間の Style キャプションを style_captions に、既定のキャプションを voice_captions に入れる
+    # v5 向けでは、区間の Style キャプションを style_caption に、既定のキャプションを voice_caption に入れる
     import pyarrow.parquet as pq
 
     v.track("B").segments[0].style_caption = "叫ぶように"
@@ -262,8 +262,13 @@ def test_export_writes_default_csv_per_character_folder(tmp_path):
     p.settings.export_target = "irodori_v5_lora"
     export_dataset(p, tmp_path / "v5", [a, b], TaskContext(log=lambda m: None))
     t = pq.read_table(tmp_path / "v5" / "train.parquet")
-    assert t.column("voice_captions").to_pylist() == [None, None, ["低い声"]]
-    assert t.column("style_captions").to_pylist() == [None, None, ["叫ぶように"]]
+    assert t.column("voice_caption").to_pylist() == [None, None, ["低い声"]]
+    assert t.column("style_caption").to_pylist() == [None, None, ["叫ぶように"]]
+    # 区間の Style キャプションが空なら、キャラクターの既定値を使う
+    a.style_caption = "明るく元気に"
+    export_dataset(p, tmp_path / "v5", [a, b], TaskContext(log=lambda m: None))
+    t = pq.read_table(tmp_path / "v5" / "train.parquet")
+    assert t.column("style_caption").to_pylist() == [["明るく元気に"], ["明るく元気に"], ["叫ぶように"]]
 
     # キャプションを使わない書き出し形式では、caption の列を書かない
     p.settings.export_target = "ljspeech"

@@ -305,8 +305,12 @@ STRINGS: dict[str, dict[str, str]] = {
         'en': "Default CSV for export targets that don't use captions. Columns: audio_path, text, speaker_id.",
     },
     'metadata.IrodoriV5Parquet.1': {
-        'ja': 'Irodori-TTS v5 向けの、音声を埋め込んだ Hugging Face datasets の parquet 形式。列は audio, text, speaker, voice_captions, style_captions, duration。キャプションの列は文字列のリストで、空なら null になる。',
-        'en': 'Hugging Face datasets parquet with embedded audio for Irodori-TTS v5. Columns: audio, text, speaker, voice_captions, style_captions, duration. The caption columns are lists of strings, or null when empty.',
+        'ja': 'Irodori-TTS v5 向けの、音声を埋め込んだ Hugging Face datasets の parquet 形式。列は audio, text, speaker, voice_caption, style_caption, duration。キャプションの列は文字列のリストで、空なら null になる。',
+        'en': 'Hugging Face datasets parquet with embedded audio for Irodori-TTS v5. Columns: audio, text, speaker, voice_caption, style_caption, duration. The caption columns are lists of strings, or null when empty.',
+    },
+    'metadata.DatasetCsvV5.1': {
+        'ja': 'Irodori-TTS v5 向けの CSV。列は audio_path, text, speaker_id, voice_caption, style_caption。キャプションの列は文字列のリストを JSON の配列で書いたもので、空なら [] になる。',
+        'en': 'CSV for Irodori-TTS v5. Columns: audio_path, text, speaker_id, voice_caption, style_caption. The caption columns hold lists of strings written as JSON arrays, or [] when empty.',
     },
     'metadata.HfParquet.1': {
         'ja': '音声を埋め込んだ Hugging Face datasets の parquet 形式。列は audio, text, speaker, caption, duration。load_dataset("parquet", data_files=...) で読み込める。',
@@ -333,8 +337,8 @@ STRINGS: dict[str, dict[str, str]] = {
         'en': 'Irodori-TTS v5 training',
     },
     'metadata.module.10': {
-        'ja': '音声を埋め込んだ train.parquet を書き出す。Irodori-TTS v5 の prepare_manifest.py に --dataset parquet で渡せる。キャプションは Voice と Style に分かれ、voice_captions と style_captions の列に入るので、--voice-caption-column voice_captions と --style-caption-column style_captions を指定する。確認用に metadata.jsonl も書き出す。',
-        'en': 'Writes train.parquet with embedded audio, which can be passed to Irodori-TTS v5 prepare_manifest.py with --dataset parquet. Captions are split into Voice and Style and go in the voice_captions and style_captions columns, so pass --voice-caption-column voice_captions and --style-caption-column style_captions. Also writes metadata.jsonl for checking.',
+        'ja': '音声を埋め込んだ train.parquet を書き出す。Irodori-TTS v5 の prepare_manifest.py に --dataset parquet で渡せる。キャプションは Voice と Style に分かれ、voice_caption と style_caption の列に入るので、--voice-caption-column voice_caption と --style-caption-column style_caption を指定する。metadata.csv にも同じ 2 列を JSON の配列で書く。確認用に metadata.jsonl も書き出す。',
+        'en': 'Writes train.parquet with embedded audio, which can be passed to Irodori-TTS v5 prepare_manifest.py with --dataset parquet. Captions are split into Voice and Style and go in the voice_caption and style_caption columns, so pass --voice-caption-column voice_caption and --style-caption-column style_caption. metadata.csv has the same two columns as JSON arrays. Also writes metadata.jsonl for checking.',
     },
     'metadata.module.2': {
         'ja': '音声を埋め込んだ train.parquet を書き出す。Irodori-TTS v4.1 の prepare_manifest.py に --dataset parquet で渡せる。キャプションは caption 列に入るので --caption-column caption を指定する。確認用に metadata.jsonl も書き出す。',
@@ -855,8 +859,8 @@ STRINGS: dict[str, dict[str, str]] = {
         'en': 'Style caption',
     },
     'review.ReviewTab._build.42': {
-        'ja': '話し方の説明。例: ささやくように、ゆっくり話す',
-        'en': 'How it is spoken, e.g. whispering, speaking slowly',
+        'ja': '話し方の説明。空欄なら書き出しタブの既定値を使います',
+        'en': 'How it is spoken. If empty, the default from the Export tab is used',
     },
     'review.ReviewTab._build.43': {
         'ja': '声の主の説明。空欄なら書き出しタブの既定値を使います',
@@ -1327,6 +1331,10 @@ STRINGS: dict[str, dict[str, str]] = {
         'ja': '既定の Voice キャプション',
         'en': 'Default voice caption',
     },
+    'tabs.ExportTab.6': {
+        'ja': '既定の Style キャプション',
+        'en': 'Default style caption',
+    },
     'tabs.ExportTab.4': {
         'ja': '書き出し対象',
         'en': 'To export',
@@ -1440,8 +1448,8 @@ STRINGS: dict[str, dict[str, str]] = {
         'en': "The default caption is used when a segment's caption in the review screen is empty.",
     },
     'tabs.ExportTab._fill_characters.4': {
-        'ja': '既定の Voice キャプションは、声の主の説明です。確認画面で区間ごとの Voice キャプションが空のときに使います。Style キャプションには既定値がなく、確認画面で区間ごとに入力します。',
-        'en': "The default voice caption describes who is speaking. It is used when a segment's voice caption in the review screen is empty. Style captions have no default and are entered per segment in the review screen.",
+        'ja': '既定の Voice キャプションは声の主の説明、既定の Style キャプションは話し方の説明です。どちらも、確認画面で区間ごとのキャプションが空のときに使います。',
+        'en': "The default voice caption describes who is speaking, and the default style caption describes how it is spoken. Each is used when the segment's caption in the review screen is empty.",
     },
     'tabs.ExportTab._fill_characters.3': {
         'ja': '{n} 件 / {v:.1f} 分',

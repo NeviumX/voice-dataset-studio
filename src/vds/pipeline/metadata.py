@@ -174,6 +174,35 @@ class DatasetCsvNoCaption(DatasetCsv):
 
 
 @register
+class DatasetCsvV5(MetadataFormat):
+    """Irodori-TTS v5 向けの metadata.csv。キャプションを Voice と Style の 2 列に分ける。
+
+    v5 の prepare_manifest.py はキャプションに文字列のリストを求めるので、CSV でもリストとして
+    読めるよう、どちらの列も JSON の配列で書く。例: ["落ち着いた女性の声"]。空なら [] にする。
+    CSV は値を文字列として読むので、prepare_manifest.py に直接渡すときは json.loads で戻す必要がある。
+    """
+
+    key = "dataset_csv_v5"
+    label = "metadata.csv"
+    filenames = ["metadata.csv"]
+    description = "metadata.DatasetCsvV5.1"
+
+    def write(self, out_dir, records):
+        path = out_dir / "metadata.csv"
+        with open(path, "w", encoding="utf-8", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(["audio_path", "text", "speaker_id", "voice_caption", "style_caption"])
+            for r in records:
+                w.writerow([r.file_name, r.text, r.speaker, _caption_list_json(r.caption),
+                            _caption_list_json(r.style_caption)])
+        return [path]
+
+
+def _caption_list_json(caption: str) -> str:
+    return json.dumps([caption] if caption else [], ensure_ascii=False)
+
+
+@register
 class AudioFolderCsv(MetadataFormat):
     key = "audiofolder_csv"
     label = "metadata.csv"
@@ -273,14 +302,14 @@ class IrodoriV5Parquet(MetadataFormat):
         columns = {
             "text": pa.array([r.text for r in records], type=pa.string()),
             "speaker": pa.array([r.speaker for r in records], type=pa.string()),
-            "voice_captions": captions(r.caption for r in records),
-            "style_captions": captions(r.style_caption for r in records),
+            "voice_caption": captions(r.caption for r in records),
+            "style_caption": captions(r.style_caption for r in records),
             "duration": pa.array([r.duration for r in records], type=pa.float64()),
         }
         # datasets 4 では List と書くが、それより前の版でも読めるよう Sequence にする
         string_list = {"feature": _STRING, "_type": "Sequence"}
-        features = {"text": _STRING, "speaker": _STRING, "voice_captions": string_list,
-                    "style_captions": string_list, "duration": _FLOAT}
+        features = {"text": _STRING, "speaker": _STRING, "voice_caption": string_list,
+                    "style_caption": string_list, "duration": _FLOAT}
         return [_write_audio_parquet(out_dir, records, columns, features)]
 
 
@@ -321,7 +350,7 @@ register_target(ExportTarget(
     key="irodori_v5_lora",
     label="metadata.module.9",
     description="metadata.module.10",
-    formats=["irodori_v5_parquet", "jsonl"],
+    formats=["dataset_csv_v5", "irodori_v5_parquet", "jsonl"],
     uses_style_caption=True,
     recommended_sample_rate=48000,
 ))
@@ -356,7 +385,7 @@ register_target(ExportTarget(
     key="all",
     label="metadata.module.7",
     description=("metadata.module.8"),
-    # Irodori-TTS v5 向けの parquet は v4.1 向けと同じ train.parquet に書くので、v4.1 向けだけを書く
-    formats=[k for k in FORMATS if k not in DEFAULT_FORMATS and k != "irodori_v5_parquet"],
+    # Irodori-TTS v5 向けの形式は、v4.1 向けや audiofolder 形式と同じ名前のファイルに書くので含めない
+    formats=[k for k in FORMATS if k not in DEFAULT_FORMATS and k not in ("dataset_csv_v5", "irodori_v5_parquet")],
 ))
 
